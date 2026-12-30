@@ -345,6 +345,12 @@
   .swatch{width:46px; height:46px; border-radius:12px; border:3px solid transparent; flex:none}
   .swatch.sel{border-color:#fff}
   .prow .rm{color:var(--ink3); font-size:18px; padding:6px}
+  .edpick{display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-bottom:14px}
+  .edopt{text-align:left; padding:12px 14px; border-radius:14px; background:var(--card);
+    border:2px solid var(--line); color:var(--ink)}
+  .edopt b{display:block; font-size:14.5px}
+  .edopt span{display:block; font-size:12px; color:var(--ink3); margin-top:2px}
+  .edopt.sel{border-color:var(--sky-btn)}
   .toggle{display:flex; align-items:center; justify-content:space-between; gap:12px;
     background:var(--card); border:1px solid var(--line); border-radius:12px; padding:13px 14px; margin-bottom:10px}
   .toggle .tl{font-size:14.5px; font-weight:700}
@@ -563,7 +569,9 @@ const SUPABASE_ANON_KEY = "sb_publishable_3OVK1xjBaQfkPCG4fHBuTA_92MxMq1m";
 </script>
 <script id="appjs">
 "use strict";
-/* ---------------- Board data (US standard edition) ---------------- */
+/* ---------------- Board data (US standard edition) ----------------
+   Prices, rents and positions live here once. Themed boards only rename the
+   squares — see EDITIONS below. */
 const GROUPS = {
   brown:   {label:"Brown",      color:"#955436"},
   ltblue:  {label:"Light Blue", color:"#aae0fa"},
@@ -607,6 +615,44 @@ const BOARD = [
   {id:"wat",  name:"Water Works",            group:"util", price:150},
 ];
 const PROP = Object.fromEntries(BOARD.map(p=>[p.id,p]));
+/* Themed boards. `names` is keyed by property id, `squares` by board position,
+   `short` is what the TV deeds print when the full name would run off the card.
+   A game remembers its board in settings.edition; games saved before editions
+   existed have none and stay classic. */
+const EDITIONS = {
+  classic: { label:"Classic", sub:"Atlantic City streets", names:{}, squares:{}, short:{} },
+  lincoln: { label:"Lincoln Edition", sub:"Lincoln, Nebraska", railLabel:"Transport",
+    names: {
+      med:"Morrill Hall \u2018Archie\u2019 Statue", bal:"Pioneer Nature Center",
+      ori:"Nebraska Wesleyan University", ver:"Uni Place Creative District",
+      con:"Eloise Kruger Gallery of Miniatures",
+      stc:"Sunken Gardens", sta:"Sandhills Global Event Center", vir:"Gravel Worlds",
+      stj:"HobbyTown", ten:"Nelnet", nyv:"Union Bank & Trust",
+      ken:"Love Library Cupola", ind:"UNL Dairy Store", ill:"Herbie and Lil\u2019 Red",
+      atl:"Venue Restaurant & Lounge", ven:"Piedmont Bistro", mar:"Goodcents Deli and Fresh Subs",
+      pac:"Runza Restaurants", ncr:"Super Saver", pen:"Downtown Lincoln",
+      prk:"Memorial Stadium", bdw:"Nebraska State Capitol",
+      rr1:"Bike", rr2:"Bus", rr3:"Pickup Truck", rr4:"Plane",
+      ele:"Lincoln Electric System", wat:"Oak Electric Company",
+    },
+    squares: { 4:"Tailgate Tax", 38:"Sartor Hamann Jewelers" },
+    short: {
+      med:"Morrill Hall \u2018Archie\u2019", ori:"Nebraska Wesleyan", ver:"Uni Place",
+      con:"Kruger Gallery", sta:"Sandhills Global", atl:"Venue", mar:"Goodcents", pac:"Runza",
+    },
+  },
+};
+const edition = () => (S && S.settings && EDITIONS[S.settings.edition]) || EDITIONS.classic;
+/* Names resolve against whichever game is open, so every screen that prints
+   p.name follows the board without having to know editions exist. */
+BOARD.forEach(p=>{
+  const std = p.name;
+  Object.defineProperty(p, "name", { enumerable:true, get:()=> edition().names[p.id] || std });
+});
+{
+  const std = GROUPS.rail.label;
+  Object.defineProperty(GROUPS.rail, "label", { enumerable:true, get:()=> edition().railLabel || std });
+}
 /* BOARD is grouped by colour set; SPACES is the same board in walking order,
    including the squares nobody can own. Index 0-39 == the printed board.
    "jail" is its own entry because in-jail and just-visiting restore differently. */
@@ -632,7 +678,7 @@ const SPACES = [
   {i:36, n:"Chance"},                  {i:37, p:"prk"},
   {i:38, n:"Luxury Tax"},              {i:39, p:"bdw"},
 ];
-const spaceName = i => { const sp = SPACES[i]; return sp ? (sp.p ? PROP[sp.p].name : sp.n) : "?"; };
+const spaceName = i => { const sp = SPACES[i]; return sp ? (sp.p ? PROP[sp.p].name : (edition().squares[i] || sp.n)) : "?"; };
 /* Where a player is, in words. null until the banker sets it at pause time. */
 function posLabel(pl){
   if (pl.inJail) return "In Jail";
@@ -714,7 +760,8 @@ const newStats = () => ({
 function newGameState(name, players, opts){
   return {
     v:2, name, createdAt: Date.now(), endedAt: null,
-    settings: { startingCash: opts.startingCash, goAmount: opts.goAmount, freeParking: opts.freeParking },
+    settings: { startingCash: opts.startingCash, goAmount: opts.goAmount, freeParking: opts.freeParking,
+      edition: EDITIONS[opts.edition] ? opts.edition : "classic" },
     players: players.map((p,i)=>({ id:"p"+(i+1)+"_"+Math.random().toString(36).slice(2,7),
       name:p.name, color:p.color, token:p.token || TOKENS[i%TOKENS.length].id,
       balance:opts.startingCash, bankrupt:false, pos:null, inJail:false, stats:newStats() })),
@@ -991,7 +1038,7 @@ function openSpacePicker(plId){
         const here = !pl.inJail && pl.pos === sp.i;
         return `<button class="prop" data-sp="${sp.i}">
           <div class="bar" style="background:${pr? GROUPS[pr.group].color : "var(--line)"}"></div>
-          <div class="pinfo"><div class="pname">${esc(pr? pr.name : sp.n)}</div>
+          <div class="pinfo"><div class="pname">${esc(spaceName(sp.i))}</div>
             <div class="psub">space ${sp.i}${pr && S.props[sp.p] ? " \u00b7 " + esc(nameOf(S.props[sp.p].owner)) : ""}</div></div>
           ${here? `<div class="pright">\u2713</div>`:""}
         </button>`;
@@ -1563,7 +1610,8 @@ function renderSetup(){
   closeAllPanels();
   const roster = [ {name:"", color:PLAYER_COLORS[0], token:TOKENS[0].id},
                    {name:"", color:PLAYER_COLORS[1], token:TOKENS[1].id} ];
-  let opts = { startingCash:1500, goAmount:200, freeParking:false };
+  let opts = { startingCash:1500, goAmount:200, freeParking:false, edition:"classic" };
+  try { const e = localStorage.getItem("mb_edition"); if (EDITIONS[e]) opts.edition = e; } catch(e) {}
   setApp(`
     <div class="hdr">
       <button class="iconbtn" id="s_back">‹</button>
@@ -1572,6 +1620,11 @@ function renderSetup(){
     <div class="scroller">
       <div class="field"><label>Game name</label>
         <input type="text" id="s_name" placeholder="e.g. Saturday night" maxlength="40"></div>
+      <div class="sect">Board</div>
+      <div class="edpick" id="s_eds">
+        ${Object.keys(EDITIONS).map(k=>`<button class="edopt" data-ed="${k}">
+          <b>${esc(EDITIONS[k].label)}</b><span>${esc(EDITIONS[k].sub)}</span></button>`).join("")}
+      </div>
       <div class="sect">Players</div>
       <div id="s_roster" hidden>
         <div class="rosterlbl">Tap to add a regular</div>
@@ -1593,6 +1646,16 @@ function renderSetup(){
       <div style="height:30px"></div>
     </div>
   `);
+  const paintEdition = ()=> document.querySelectorAll("#s_eds .edopt").forEach(b=>{
+    const on = b.dataset.ed === opts.edition;
+    b.classList.toggle("sel", on); b.setAttribute("aria-pressed", on);
+  });
+  paintEdition();
+  $("#s_eds").addEventListener("click", e=>{
+    const b = e.target.closest("[data-ed]"); if (!b) return;
+    opts.edition = b.dataset.ed; paintEdition();
+    try { localStorage.setItem("mb_edition", opts.edition); } catch(e) {}
+  });
   const paintPlayers = ()=>{
     $("#s_players").innerHTML = roster.map((p,i)=>`
       <div class="prow">
@@ -1989,8 +2052,8 @@ function openPayBank(plId){
     <h2>${esc(pl.name)} pays the ${fp? "pot":"Bank"}</h2>
     ${fp? `<div class="sub">Taxes &amp; fees go to the Free Parking pot</div>`:""}
     <div class="pscroll">
-      <button class="act" data-t="200"><span class="ic">🧾</span>Income Tax<span class="meta">$200</span></button>
-      <button class="act" data-t="100"><span class="ic">🧾</span>Luxury Tax<span class="meta">$100</span></button>
+      <button class="act" data-t="200"><span class="ic">🧾</span>${esc(spaceName(4))}<span class="meta">$200</span></button>
+      <button class="act" data-t="100"><span class="ic">🧾</span>${esc(spaceName(38))}<span class="meta">$100</span></button>
       <button class="act" data-t="50"><span class="ic">🚔</span>Get Out of Jail / fee<span class="meta">$50</span></button>
       <button class="act" data-t="custom"><span class="ic">⌨️</span>Custom amount…</button>
     </div>
@@ -2619,6 +2682,8 @@ function tvPlayerCard(p, pred, rank){
    was both Pennsylvania Avenue and Pennsylvania Railroad, and this list is
    read as a checklist when resetting the board. */
 function shortName(pr){
+  const ed = edition();
+  if (ed.names[pr.id]) return ed.short[pr.id] || pr.name;
   if (pr.group==="rail" || pr.group==="util") return pr.name;
   return pr.name.replace(" Avenue","").replace(" Ave","").replace(" Place","");
 }
